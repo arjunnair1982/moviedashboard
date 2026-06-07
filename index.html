@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OMDB Genre Trends</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a26;
+    --border: #2a2a3d;
+    --accent: #e8ff47;
+    --accent2: #ff4757;
+    --accent3: #00d2ff;
+    --text: #f0f0f8;
+    --muted: #6b6b8a;
+    --font-display: 'Bebas Neue', sans-serif;
+    --font-body: 'DM Sans', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.4;
+  }
+
+  header {
+    padding: 2.5rem 3rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    gap: 2rem;
+  }
+
+  .header-title h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 5vw, 4rem);
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--accent);
+  }
+
+  .header-title p {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-top: 0.4rem;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .api-badge {
+    margin-left: auto;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.5rem 1rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .api-badge span {
+    color: var(--accent);
+    font-weight: 600;
+    font-family: monospace;
+  }
+
+  /* Controls Panel */
+  .controls {
+    padding: 2rem 3rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .controls-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr auto;
+    gap: 1.5rem;
+    align-items: end;
+  }
+
+  .field label {
+    display: block;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+  }
+
+  .field input, .field select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    padding: 0.65rem 1rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .field input:focus, .field select:focus {
+    border-color: var(--accent);
+  }
+
+  .field select option { background: var(--surface); }
+
+  .range-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .fetch-btn {
+    background: var(--accent);
+    color: #0a0a0f;
+    border: none;
+    border-radius: 6px;
+    padding: 0.7rem 2rem;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .fetch-btn:hover { background: #d4e83f; transform: translateY(-1px); }
+  .fetch-btn:active { transform: translateY(0); }
+  .fetch-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  /* Status bar */
+  .status-bar {
+    padding: 0.75rem 3rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 2.5rem;
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .status-dot.active { background: var(--accent); animation: pulse 1s infinite; }
+  .status-dot.done { background: #2ecc71; animation: none; }
+  .status-dot.error { background: var(--accent2); animation: none; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .status-count {
+    margin-left: auto;
+    font-family: var(--font-display);
+    font-size: 1rem;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+
+  /* Progress bar */
+  .progress-wrap {
+    height: 3px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.3s ease;
+  }
+
+  /* Main dashboard */
+  .dashboard {
+    padding: 2.5rem 3rem;
+    display: none;
+  }
+
+  .dashboard.visible { display: block; }
+
+  /* Stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-bottom: 2.5rem;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+  }
+
+  .stat-card:nth-child(2)::before { background: var(--accent2); }
+  .stat-card:nth-child(3)::before { background: var(--accent3); }
+  .stat-card:nth-child(4)::before { background: #a78bfa; }
+
+  .stat-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .stat-value {
+    font-family: var(--font-display);
+    font-size: 2rem;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  /* Charts grid */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.5rem;
+  }
+
+  .chart-card.full-width {
+    grid-column: 1 / -1;
+  }
+
+  .chart-header {
+    margin-bottom: 1.25rem;
+  }
+
+  .chart-title {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    letter-spacing: 0.06em;
+    color: var(--text);
+  }
+
+  .chart-sub {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 0.2rem;
+  }
+
+  .chart-wrap {
+    position: relative;
+    height: 280px;
+  }
+
+  .chart-card.full-width .chart-wrap {
+    height: 320px;
+  }
+
+  /* Heatmap */
+  .heatmap-wrap {
+    overflow-x: auto;
+  }
+
+  .heatmap-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+  }
+
+  .heatmap-table th {
+    padding: 0.4rem 0.6rem;
+    text-align: center;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .heatmap-table td {
+    padding: 0.4rem 0.6rem;
+    text-align: center;
+    border-radius: 3px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    transition: transform 0.1s;
+  }
+
+  .heatmap-table td:hover { transform: scale(1.15); cursor: default; }
+
+  .row-label {
+    text-align: left !important;
+    color: var(--muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+    padding-right: 1rem !important;
+  }
+
+  /* Empty state */
+  .empty-state {
+    padding: 5rem 3rem;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .empty-state .big {
+    font-family: var(--font-display);
+    font-size: 3rem;
+    color: var(--border);
+    margin-bottom: 1rem;
+    letter-spacing: 0.05em;
+  }
+
+  .empty-state p { font-size: 0.9rem; line-height: 1.6; }
+
+  /* Error toast */
+  .toast {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    background: var(--accent2);
+    color: white;
+    padding: 1rem 1.5rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    max-width: 320px;
+    transform: translateY(6rem);
+    transition: transform 0.3s;
+    z-index: 1000;
+  }
+  .toast.show { transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <h1>Genre Trends</h1>
+    <p>Live analysis powered by OMDB</p>
+  </div>
+  <div class="api-badge">API KEY <span>49bae467</span></div>
+</header>
+
+<div class="controls">
+  <div class="controls-grid">
+    <div class="field">
+      <label>Search Term</label>
+      <input type="text" id="searchTerm" placeholder="e.g. war, love, space, horror..." value="war">
+    </div>
+    <div class="field">
+      <label>Year Range</label>
+      <div class="range-row">
+        <input type="number" id="yearFrom" placeholder="From" value="1980" min="1900" max="2024">
+        <input type="number" id="yearTo" placeholder="To" value="2024" min="1900" max="2024">
+      </div>
+    </div>
+    <div class="field">
+      <label>Results per decade</label>
+      <select id="perDecade">
+        <option value="1">~10 movies</option>
+        <option value="2" selected>~20 movies</option>
+        <option value="3">~30 movies</option>
+      </select>
+    </div>
+    <button class="fetch-btn" id="fetchBtn" onclick="startFetch()">ANALYSE →</button>
+  </div>
+</div>
+
+<div class="status-bar" id="statusBar">
+  <div class="status-dot" id="statusDot"></div>
+  <span id="statusText">Configure your query above and hit Analyse</span>
+  <span class="status-count" id="statusCount"></span>
+</div>
+<div class="progress-wrap">
+  <div class="progress-bar" id="progressBar"></div>
+</div>
+
+<div id="emptyState" class="empty-state">
+  <div class="big">AWAITING DATA</div>
+  <p>Enter a search term and year range above.<br>The dashboard will populate live from OMDB.</p>
+</div>
+
+<div class="dashboard" id="dashboard">
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-label">Movies Fetched</div><div class="stat-value" id="statMovies">—</div></div>
+    <div class="stat-card"><div class="stat-label">Genres Found</div><div class="stat-value" id="statGenres">—</div></div>
+    <div class="stat-card"><div class="stat-label">Decades Covered</div><div class="stat-value" id="statDecades">—</div></div>
+    <div class="stat-card"><div class="stat-label">Avg IMDB Rating</div><div class="stat-value" id="statRating">—</div></div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">TOP GENRES BY DECADE</div>
+        <div class="chart-sub">Number of movies per genre, grouped by decade</div>
+      </div>
+      <div class="chart-wrap"><canvas id="barChart"></canvas></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div class="chart-title">GENRE TRENDS OVER TIME</div>
+        <div class="chart-sub">Rise and fall of each genre across decades</div>
+      </div>
+      <div class="chart-wrap"><canvas id="lineChart"></canvas></div>
+    </div>
+
+    <div class="chart-card full-width">
+      <div class="chart-header">
+        <div class="chart-title">GENRE × DECADE HEATMAP</div>
+        <div class="chart-sub">Intensity = number of movies. Hover cells for details.</div>
+      </div>
+      <div class="heatmap-wrap" id="heatmapWrap"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API_KEY = '49bae467';
+const BASE_URL = 'https://www.omdbapi.com/';
+
+let barChartInst = null;
+let lineChartInst = null;
+
+function setStatus(msg, type = 'idle', count = '') {
+  document.getElementById('statusText').textContent = msg;
+  document.getElementById('statusCount').textContent = count;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot' + (type !== 'idle' ? ' ' + type : '');
+}
+
+function setProgress(pct) {
+  document.getElementById('progressBar').style.width = pct + '%';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+async function omdbSearch(query, year, page = 1) {
+  const url = `${BASE_URL}?apikey=${API_KEY}&s=${encodeURIComponent(query)}&type=movie&y=${year}&page=${page}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  return data;
+}
+
+async function omdbGet(imdbId) {
+  const url = `${BASE_URL}?apikey=${API_KEY}&i=${imdbId}&plot=short`;
+  const res = await fetch(url);
+  return res.json();
+}
+
+function getDecade(year) {
+  return Math.floor(parseInt(year) / 10) * 10 + 's';
+}
+
+async function startFetch() {
+  const term = document.getElementById('searchTerm').value.trim();
+  const from = parseInt(document.getElementById('yearFrom').value);
+  const to = parseInt(document.getElementById('yearTo').value);
+  const pages = parseInt(document.getElementById('perDecade').value);
+
+  if (!term) { showToast('Please enter a search term'); return; }
+  if (from > to) { showToast('Year From must be less than Year To'); return; }
+
+  document.getElementById('fetchBtn').disabled = true;
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('dashboard').classList.remove('visible');
+  setProgress(0);
+
+  const decades = [];
+  for (let y = Math.floor(from / 10) * 10; y <= to; y += 10) decades.push(y);
+
+  const allMovies = [];
+  let fetched = 0;
+  const total = decades.length * pages;
+
+  setStatus('Searching OMDB...', 'active');
+
+  // Step 1: search each decade
+  const imdbIds = new Set();
+  for (const decade of decades) {
+    const yearStr = `${decade}-${Math.min(decade + 9, to)}`;
+    for (let p = 1; p <= pages; p++) {
+      // Search across a few years in the decade
+      for (let y = decade; y <= Math.min(decade + 9, to) && y >= from; y += 3) {
+        try {
+          const data = await omdbSearch(term, y, p);
+          if (data.Response === 'True' && data.Search) {
+            data.Search.forEach(m => imdbIds.add(m.imdbID));
+          }
+        } catch(e) {}
+      }
+      fetched++;
+      setProgress((fetched / total) * 50);
+      setStatus(`Searching decade ${decade}s... (page ${p})`, 'active', `${imdbIds.size} found`);
+    }
+  }
+
+  if (imdbIds.size === 0) {
+    setStatus('No results found. Try a different search term.', 'error');
+    setProgress(0);
+    document.getElementById('fetchBtn').disabled = false;
+    document.getElementById('emptyState').style.display = 'block';
+    showToast('No movies found for that search. Try "love", "war", "space" etc.');
+    return;
+  }
+
+  // Step 2: fetch full details
+  const ids = [...imdbIds].slice(0, 150);
+  let done = 0;
+  for (const id of ids) {
+    try {
+      const movie = await omdbGet(id);
+      if (movie.Response === 'True' && movie.Genre && movie.Year && movie.Year !== 'N/A') {
+        const yr = parseInt(movie.Year);
+        if (yr >= from && yr <= to) {
+          allMovies.push(movie);
+        }
+      }
+    } catch(e) {}
+    done++;
+    setProgress(50 + (done / ids.length) * 50);
+    setStatus(`Fetching details... ${done}/${ids.length}`, 'active', `${allMovies.length} valid`);
+  }
+
+  setStatus(`Done — ${allMovies.length} movies loaded`, 'done', `${allMovies.length} movies`);
+  setProgress(100);
+  document.getElementById('fetchBtn').disabled = false;
+
+  if (allMovies.length === 0) {
+    document.getElementById('emptyState').style.display = 'block';
+    showToast('No movies with valid data in that range.');
+    return;
+  }
+
+  renderDashboard(allMovies);
+}
+
+function renderDashboard(movies) {
+  // Process data
+  const genreDecadeMap = {}; // { genre: { decade: count } }
+  const decades = new Set();
+  let totalRating = 0, ratingCount = 0;
+
+  movies.forEach(m => {
+    const decade = getDecade(m.Year);
+    decades.add(decade);
+    const genres = m.Genre.split(',').map(g => g.trim()).filter(g => g && g !== 'N/A');
+    genres.forEach(g => {
+      if (!genreDecadeMap[g]) genreDecadeMap[g] = {};
+      genreDecadeMap[g][decade] = (genreDecadeMap[g][decade] || 0) + 1;
+    });
+    if (m.imdbRating && m.imdbRating !== 'N/A') {
+      totalRating += parseFloat(m.imdbRating);
+      ratingCount++;
+    }
+  });
+
+  const sortedDecades = [...decades].sort();
+  const allGenres = Object.keys(genreDecadeMap);
+
+  // Top genres by total count
+  const genreTotals = allGenres.map(g => ({
+    name: g,
+    total: Object.values(genreDecadeMap[g]).reduce((a, b) => a + b, 0)
+  })).sort((a, b) => b.total - a.total);
+
+  const topGenres = genreTotals.slice(0, 8).map(g => g.name);
+
+  // Stats
+  document.getElementById('statMovies').textContent = movies.length;
+  document.getElementById('statGenres').textContent = allGenres.length;
+  document.getElementById('statDecades').textContent = sortedDecades.length;
+  document.getElementById('statRating').textContent = ratingCount ? (totalRating / ratingCount).toFixed(1) : '—';
+
+  // Colours
+  const palette = [
+    '#e8ff47','#ff4757','#00d2ff','#a78bfa',
+    '#ffa500','#2ecc71','#ff6b9d','#00cec9'
+  ];
+
+  // Bar chart — top genres per decade
+  if (barChartInst) barChartInst.destroy();
+  const barCtx = document.getElementById('barChart').getContext('2d');
+  barChartInst = new Chart(barCtx, {
+    type: 'bar',
+    data: {
+      labels: sortedDecades,
+      datasets: topGenres.slice(0, 5).map((genre, i) => ({
+        label: genre,
+        data: sortedDecades.map(d => genreDecadeMap[genre]?.[d] || 0),
+        backgroundColor: palette[i] + 'cc',
+        borderColor: palette[i],
+        borderWidth: 1,
+        borderRadius: 3,
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#9090aa', font: { family: 'DM Sans', size: 11 }, boxWidth: 12 } }
+      },
+      scales: {
+        x: { stacked: true, ticks: { color: '#6b6b8a' }, grid: { color: '#1e1e2e' } },
+        y: { stacked: true, ticks: { color: '#6b6b8a' }, grid: { color: '#1e1e2e' } }
+      }
+    }
+  });
+
+  // Line chart
+  if (lineChartInst) lineChartInst.destroy();
+  const lineCtx = document.getElementById('lineChart').getContext('2d');
+  lineChartInst = new Chart(lineCtx, {
+    type: 'line',
+    data: {
+      labels: sortedDecades,
+      datasets: topGenres.slice(0, 6).map((genre, i) => ({
+        label: genre,
+        data: sortedDecades.map(d => genreDecadeMap[genre]?.[d] || 0),
+        borderColor: palette[i],
+        backgroundColor: 'transparent',
+        pointBackgroundColor: palette[i],
+        tension: 0.4,
+        borderWidth: 2,
+        pointRadius: 4,
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#9090aa', font: { family: 'DM Sans', size: 11 }, boxWidth: 12 } }
+      },
+      scales: {
+        x: { ticks: { color: '#6b6b8a' }, grid: { color: '#1e1e2e' } },
+        y: { ticks: { color: '#6b6b8a' }, grid: { color: '#1e1e2e' } }
+      }
+    }
+  });
+
+  // Heatmap
+  const maxVal = Math.max(...topGenres.flatMap(g => sortedDecades.map(d => genreDecadeMap[g]?.[d] || 0)));
+
+  let html = `<table class="heatmap-table"><thead><tr><th></th>`;
+  sortedDecades.forEach(d => html += `<th>${d}</th>`);
+  html += `</tr></thead><tbody>`;
+
+  topGenres.forEach(genre => {
+    html += `<tr><td class="row-label">${genre}</td>`;
+    sortedDecades.forEach(d => {
+      const val = genreDecadeMap[genre]?.[d] || 0;
+      const intensity = maxVal > 0 ? val / maxVal : 0;
+      const bg = `rgba(232,255,71,${intensity.toFixed(2)})`;
+      const color = intensity > 0.5 ? '#0a0a0f' : '#f0f0f8';
+      html += `<td style="background:${bg};color:${color}" title="${genre} in ${d}: ${val} movies">${val || ''}</td>`;
+    });
+    html += `</tr>`;
+  });
+
+  html += `</tbody></table>`;
+  document.getElementById('heatmapWrap').innerHTML = html;
+
+  document.getElementById('dashboard').classList.add('visible');
+}
+</script>
+</body>
+</html>
